@@ -78,7 +78,7 @@ class ScrapyPoetRequestFingerprinter:
             crawler,
         )
         self._callback_cache: dict[
-            tuple[Callable[..., Any], tuple[Any, ...]], bytes | None
+            tuple[Callable[..., Any], frozenset[Any]], bytes | None
         ] = {}
         self._request_cache: WeakKeyDictionary[Request, bytes] = WeakKeyDictionary()
         self._crawler: Crawler = crawler
@@ -113,8 +113,8 @@ class ScrapyPoetRequestFingerprinter:
         callback = get_callback(request, self._crawler.spider)
         # Dependencies passed through the "inject" request meta key are also
         # part of the plan, so requests with the same callback can still have
-        # different dependencies.
-        cache_key = (callback, tuple(request.meta.get("inject", ())))
+        # different dependencies. Their order and duplicates do not matter.
+        cache_key = (callback, frozenset(request.meta.get("inject", ())))
         if cache_key in self._callback_cache:
             return self._callback_cache[cache_key]
 
