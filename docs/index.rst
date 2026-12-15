@@ -32,6 +32,7 @@ To get started, see :ref:`setup` and :ref:`intro-tutorial`.
    :maxdepth: 1
 
    intro/setup
+   intro/quickstart
    intro/basic-tutorial
    intro/advanced-tutorial
    intro/pitfalls
