@@ -225,16 +225,15 @@ class Injector:
         return mapping_fn
 
     @staticmethod
-    def _get_dynamic_deps_factory_text(
-        type_names: Iterable[str],
-    ) -> str:
+    def _get_dynamic_deps_factory_text(count: int) -> str:
         # inspired by Python 3.11 dataclasses._create_fn()
         # https://github.com/python/cpython/blob/v3.11.9/Lib/dataclasses.py#L413
-        args = [f"{name}_arg: {name}" for name in type_names]
-        args_str = ", ".join(args)
-        result_args = [f"strip_annotated({name}): {name}_arg" for name in type_names]
-        result_args_str = ", ".join(result_args)
-        create_args_str = ", ".join(type_names)
+        # Names are numbered because different types can have the same __name__.
+        args_str = ", ".join(f"arg{i}: type{i}" for i in range(count))
+        result_args_str = ", ".join(
+            f"strip_annotated(type{i}): arg{i}" for i in range(count)
+        )
+        create_args_str = ", ".join(f"type{i}" for i in range(count))
         return (
             f"def __create_fn__({create_args_str}):\n"
             f" def dynamic_deps_factory({args_str}) -> DynamicDeps:\n"
@@ -253,13 +252,15 @@ class Injector:
         corresponding args. It has correct type hints so that it can be used as
         an ``andi`` custom builder.
         """
-        type_names: list[str] = []
+        seen: set[type] = set()
         for type_ in dynamic_types:
             type_stripped = cast("type", strip_annotated(type_))
             if not isinstance(type_stripped, type):
                 raise TypeError(f"Expected a dynamic dependency type, got {type_!r}")
-            type_names.append(type_stripped.__name__)
-        txt = Injector._get_dynamic_deps_factory_text(type_names)
+            if type_stripped in seen:
+                raise ValueError(f"Duplicate dynamic dependency type: {type_!r}")
+            seen.add(type_stripped)
+        txt = Injector._get_dynamic_deps_factory_text(len(dynamic_types))
         ns: dict[str, Any] = {}
         exec(txt, globals(), ns)  # noqa: S102
         factory: Callable[..., DynamicDeps] = ns["__create_fn__"](*dynamic_types)

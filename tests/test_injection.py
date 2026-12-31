@@ -640,6 +640,22 @@ class TestInjector:
         assert kwargs["c1"] is kwargs["dd"][Cls1]
 
     @deferred_f_from_coro_f
+    async def test_dynamic_deps_same_name(self) -> None:
+        def callback(dd: DynamicDeps) -> None:
+            pass
+
+        cls_a = type("SameName", (), {})
+        cls_b = type("SameName", (), {})
+        provider = get_provider({cls_a, cls_b})
+        injector = get_injector_for_testing({provider: 1})
+
+        response = get_response_for_testing(callback, meta={"inject": [cls_a, cls_b]})
+        assert response.request
+        kwargs = await injector.build_callback_dependencies(response.request, response)
+        dd_types = {key: type(value) for key, value in kwargs["dd"].items()}
+        assert dd_types == {cls_a: cls_a, cls_b: cls_b}
+
+    @deferred_f_from_coro_f
     async def test_dynamic_deps_no_meta(self) -> None:
         def callback(dd: DynamicDeps) -> None:
             pass
@@ -1076,12 +1092,12 @@ async def test_cache(tmp_path: Path, cache_errors: bool) -> None:
 
 
 def test_dynamic_deps_factory_text() -> None:
-    txt = Injector._get_dynamic_deps_factory_text(["int", "Cls1"])
+    txt = Injector._get_dynamic_deps_factory_text(2)
     assert (
         txt
-        == """def __create_fn__(int, Cls1):
- def dynamic_deps_factory(int_arg: int, Cls1_arg: Cls1) -> DynamicDeps:
-  return DynamicDeps({strip_annotated(int): int_arg, strip_annotated(Cls1): Cls1_arg})
+        == """def __create_fn__(type0, type1):
+ def dynamic_deps_factory(arg0: type0, arg1: type1) -> DynamicDeps:
+  return DynamicDeps({strip_annotated(type0): arg0, strip_annotated(type1): arg1})
  return dynamic_deps_factory"""
     )
 
@@ -1090,11 +1106,11 @@ def test_dynamic_deps_factory() -> None:
     fn = Injector._get_dynamic_deps_factory([int, Cls1])
     args = andi.inspect(fn)
     assert args == {
-        "Cls1_arg": [Cls1],
-        "int_arg": [int],
+        "arg0": [int],
+        "arg1": [Cls1],
     }
     c = Cls1()
-    dd = fn(int_arg=42, Cls1_arg=c)
+    dd = fn(arg0=42, arg1=c)
     assert dd == {int: 42, Cls1: c}
 
 
@@ -1104,12 +1120,12 @@ def test_dynamic_deps_factory_annotated() -> None:
     )
     args = andi.inspect(fn)
     assert args == {
-        "Cls1_arg": [Annotated[Cls1, 42]],
-        "Cls2_arg": [Annotated[Cls2, "foo"]],
+        "arg0": [Annotated[Cls1, 42]],
+        "arg1": [Annotated[Cls2, "foo"]],
     }
     c1 = Cls1()
     c2 = Cls2()
-    dd = fn(Cls1_arg=c1, Cls2_arg=c2)
+    dd = fn(arg0=c1, arg1=c2)
     assert dd == {Cls1: c1, Cls2: c2}
 
 
@@ -1119,3 +1135,16 @@ def test_dynamic_deps_factory_bad_input() -> None:
         match=re.escape(r"Expected a dynamic dependency type, got (<class 'int'>,)"),
     ):
         Injector._get_dynamic_deps_factory([(int,)])
+
+
+@pytest.mark.parametrize(
+    "dynamic_types",
+    [
+        [Cls1, Cls1],
+        [Cls1, Annotated[Cls1, 42]],
+    ],
+)
+def test_dynamic_deps_factory_duplicate_type(dynamic_types: list[Any]) -> None:
+    message = f"Duplicate dynamic dependency type: {dynamic_types[1]!r}"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        Injector._get_dynamic_deps_factory(dynamic_types)
