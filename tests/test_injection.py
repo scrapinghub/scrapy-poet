@@ -1091,17 +1091,6 @@ async def test_cache(tmp_path: Path, cache_errors: bool) -> None:
     assert injector.weak_cache.get(response.request) is None
 
 
-def test_dynamic_deps_factory_text() -> None:
-    txt = Injector._get_dynamic_deps_factory_text(2)
-    assert (
-        txt
-        == """def __create_fn__(type0, type1):
- def dynamic_deps_factory(arg0: type0, arg1: type1) -> DynamicDeps:
-  return DynamicDeps({strip_annotated(type0): arg0, strip_annotated(type1): arg1})
- return dynamic_deps_factory"""
-    )
-
-
 def test_dynamic_deps_factory() -> None:
     fn = Injector._get_dynamic_deps_factory([int, Cls1])
     args = andi.inspect(fn)

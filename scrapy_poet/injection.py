@@ -225,23 +225,6 @@ class Injector:
         return mapping_fn
 
     @staticmethod
-    def _get_dynamic_deps_factory_text(count: int) -> str:
-        # inspired by Python 3.11 dataclasses._create_fn()
-        # https://github.com/python/cpython/blob/v3.11.9/Lib/dataclasses.py#L413
-        # Names are numbered because different types can have the same __name__.
-        args_str = ", ".join(f"arg{i}: type{i}" for i in range(count))
-        result_args_str = ", ".join(
-            f"strip_annotated(type{i}): arg{i}" for i in range(count)
-        )
-        create_args_str = ", ".join(f"type{i}" for i in range(count))
-        return (
-            f"def __create_fn__({create_args_str}):\n"
-            f" def dynamic_deps_factory({args_str}) -> DynamicDeps:\n"
-            f"  return DynamicDeps({{{result_args_str}}})\n"
-            f" return dynamic_deps_factory"
-        )
-
-    @staticmethod
     def _get_dynamic_deps_factory(
         dynamic_types: list[Any],
     ) -> Callable[..., DynamicDeps]:
@@ -260,11 +243,17 @@ class Injector:
             if type_stripped in seen:
                 raise ValueError(f"Duplicate dynamic dependency type: {type_!r}")
             seen.add(type_stripped)
-        txt = Injector._get_dynamic_deps_factory_text(len(dynamic_types))
-        ns: dict[str, Any] = {}
-        exec(txt, globals(), ns)  # noqa: S102
-        factory: Callable[..., DynamicDeps] = ns["__create_fn__"](*dynamic_types)
-        return factory
+        annotations = {f"arg{i}": type_ for i, type_ in enumerate(dynamic_types)}
+
+        def dynamic_deps_factory(**kwargs: Any) -> DynamicDeps:
+            return DynamicDeps(
+                {strip_annotated(type_): kwargs[k] for k, type_ in annotations.items()}
+            )
+
+        # andi takes the dependencies from the annotations, so these stand in for
+        # the parameters that **kwargs collects.
+        dynamic_deps_factory.__annotations__ = annotations
+        return dynamic_deps_factory
 
     async def build_instances(
         self,
